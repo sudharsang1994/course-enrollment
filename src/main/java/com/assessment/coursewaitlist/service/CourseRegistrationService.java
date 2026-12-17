@@ -19,6 +19,8 @@ import org.springframework.stereotype.Service;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 @Service
 public class CourseRegistrationService {
@@ -158,15 +160,16 @@ public class CourseRegistrationService {
     public List<WaitlistLearnerResponse> getWaitlist(String requestedCourseId) {
         validateCourseId(requestedCourseId);
         synchronized (repository) {
-            List<WaitlistLearnerResponse> result = new ArrayList<>();
-            int position = 1;
-            for (WaitlistEntry entry : repository.waitlistEntriesInFifoOrder()) {
-                Learner learner = repository.findLearner(entry.learnerId()).orElseThrow();
-                result.add(new WaitlistLearnerResponse(
-                        entry.learnerId(), position++, learner.prerequisiteCompleted(),
-                        entry.joinedAt()));
-            }
-            return result;
+            List<WaitlistEntry> entries = repository.waitlistEntriesInFifoOrder();
+            return IntStream.range(0, entries.size())
+                    .mapToObj(index -> {
+                        WaitlistEntry entry = entries.get(index);
+                        Learner learner = repository.findLearner(entry.learnerId()).orElseThrow();
+                        return new WaitlistLearnerResponse(
+                                entry.learnerId(), index + 1, learner.prerequisiteCompleted(),
+                                entry.joinedAt());
+                    })
+                    .collect(Collectors.toCollection(ArrayList::new));
         }
     }
 
@@ -175,29 +178,32 @@ public class CourseRegistrationService {
             return null;
         }
 
-        // Iterate over a snapshot so removing a promoted entry cannot corrupt iteration.
-        for (WaitlistEntry entry : repository.waitlistEntriesInFifoOrder()) {
-            Learner learner = repository.findLearner(entry.learnerId()).orElse(null);
+        // Select from a snapshot so removing the promoted entry cannot affect traversal.
+        WaitlistEntry eligibleEntry = repository.waitlistEntriesInFifoOrder().stream()
+                .filter(entry -> {
+                    Learner learner = repository.findLearner(entry.learnerId()).orElse(null);
+                    return learner != null && learner.prerequisiteCompleted()
+                            && !repository.isEnrolled(entry.learnerId());
+                })
+                .findFirst()
+                .orElse(null);
 
-            if (learner != null && learner.prerequisiteCompleted()
-                    && !repository.isEnrolled(entry.learnerId())) {
-                repository.removeFromWaitlist(entry.learnerId());
-                repository.addEnrollment(entry.learnerId());
-                return entry.learnerId();
-            }
-            // Ineligible entries are deliberately skipped and retained in place.
+        if (eligibleEntry == null) {
+            return null;
         }
-        return null;
+
+        repository.removeFromWaitlist(eligibleEntry.learnerId());
+        repository.addEnrollment(eligibleEntry.learnerId());
+        return eligibleEntry.learnerId();
     }
 
     private int waitlistPosition(String learnerId) {
         List<WaitlistEntry> entries = repository.waitlistEntriesInFifoOrder();
-        for (int index = 0; index < entries.size(); index++) {
-            if (entries.get(index).learnerId().equals(learnerId)) {
-                return index + 1;
-            }
-        }
-        return 0;
+        return IntStream.range(0, entries.size())
+                .filter(index -> entries.get(index).learnerId().equals(learnerId))
+                .map(index -> index + 1)
+                .findFirst()
+                .orElse(0);
     }
 
     private RegistrationResponse registrationResponse(
