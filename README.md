@@ -180,6 +180,3 @@ Stop the other process or change `server.port=8081` in application.properties.
 
 ### Dependencies are still downloading
 Wait for Maven import to finish, then rerun `mvn clean test`.
-
-## Submission reminder
-Before submitting, inspect and adapt this fallback to the supplied starter if one exists. Run the tests yourself and replace all PENDING verification entries in `AI_USAGE.md` with actual evidence. Complete the assessor's separate `Course-Registration-Rubric-Score.md` using the actual rubric.
